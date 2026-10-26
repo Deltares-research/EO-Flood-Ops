@@ -160,6 +160,8 @@ def find_hydro_mode(
     """
     Calculate correlation between temporal patterns and hydrological data.
     This helps determine water-related mode. By default,  >=0.5 is considered to be correlated.
+    Warns for each excluded mode with its best-matching site, correlation,
+    p-value, and failed selection criteria.
 
     args:
        ds_eof: Dataset with REOF results produced by the `reof()` function
@@ -225,7 +227,23 @@ def find_hydro_mode(
     r_temp = r[( indx_max_r_site, list(range(mode_num)) )]
     p_temp = p[( indx_max_r_site, list(range(mode_num)) )]
 
-    mode_out = ((np.logical_and(np.abs(r_temp) >= r_thrd, p_temp <= p_thrd).astype(int)).nonzero())[0]
+    selected = np.logical_and(np.abs(r_temp) >= r_thrd, p_temp <= p_thrd)
+    mode_out = np.flatnonzero(selected)
+
+    for idx in np.flatnonzero(~selected):
+        failed = []
+        if not np.abs(r_temp[idx]) >= r_thrd:
+            failed.append(f"|r| >= {r_thrd:g}")
+        if not p_temp[idx] <= p_thrd:
+            failed.append(f"p <= {p_thrd:g}")
+        warnings.warn(
+            f"Mode {ds_eof[mode_dim].values[idx]} excluded: "
+            f"best-matching site={hydro_site[indx_max_r_site[idx]]}, "
+            f"r={r_temp[idx]:.6g}, p={p_temp[idx]:.6g}. "
+            f"Failed criteria: {', '.join(failed)}.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     site_out = indx_max_r_site[mode_out]
     r_out = r_temp[mode_out]

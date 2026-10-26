@@ -7,6 +7,9 @@ import warnings
 from shapely.geometry import box
 from rasterio.features import geometry_mask
 import xarray as xr
+import matplotlib.pyplot as plt
+import matplotlib as mpl
+import contextily as ctx
 
 def tif_to_clipped_masked_array(
     tif_path: str, geojson_path: str
@@ -304,7 +307,7 @@ def masked_array_to_da(
     return da
 
 
-def skill(da_sim, da_obs, da_msk, hmin=0.15):
+def skill(da_sim, da_obs, da_msk: xr.DataArray | None = None, hmin=0.15):
     """
     Compute skill metrics (CSI, hit rate, false alarm rate, bias) and
     a confusion map between simulated and observed inundation.
@@ -312,7 +315,8 @@ def skill(da_sim, da_obs, da_msk, hmin=0.15):
     Args:
         da_sim (xr.DataArray): Simulated water depth (float).
         da_obs (xr.DataArray): Observed wet/dry mask (binary).
-        da_msk (xr.DataArray): Mask (True = invalid, False = valid).
+        da_msk (xr.DataArray | None): Optional mask (True = invalid, False = valid).
+            Defaults to None, meaning no cells are excluded.
         hmin (float): Depth threshold [m] for considering a cell wet in simulation.
 
     Returns:
@@ -322,6 +326,9 @@ def skill(da_sim, da_obs, da_msk, hmin=0.15):
     """
     # detect spatial dims automatically
     spatial_dims = da_sim.dims  # e.g. ('lat', 'lon') or ('y', 'x')
+
+    if da_msk is None:
+        da_msk = xr.zeros_like(da_sim, dtype=bool)
 
     # thresholding: sim > hmin = wet, obs > 0 = wet
     sim = (da_sim > hmin).where(~da_msk, False)
@@ -383,3 +390,58 @@ def skill(da_sim, da_obs, da_msk, hmin=0.15):
         da_cm.raster.set_nodata(0)
 
     return ds_skill, da_cm
+
+def plot_single_cm(da_cm, ds_skill, data_crs, fig_title="Validation"):
+
+    cm_dict = {
+        1: ('false neg.', '#dd8452'),
+        2: ('false pos.', '#c44e52'),
+        3: ('true pos.', '#4c72b0'),
+    }
+    levels = [k for k in cm_dict.keys()] + [4]
+    colors = [v[1] for v in cm_dict.values()]
+    ticklabs = [v[0] for v in cm_dict.values()]
+    cmap, norm = mpl.colors.from_levels_and_colors(levels, colors)
+
+
+    extent = [
+        float(da_cm.x.min()), float(da_cm.x.max()),
+        float(da_cm.y.min()), float(da_cm.y.max()),
+    ]
+    
+    fig = plt.figure(figsize=(8, 6))
+    ax = plt.subplot(1, 1, 1, projection=data_crs)
+    ax.set_extent(extent, crs=data_crs)
+
+    try:
+        ctx.add_basemap(
+            ax,
+            crs=da_cm.rio.crs.to_wkt(),
+            source=ctx.providers.Esri.WorldGrayCanvas,
+            zoom=13,
+        )
+    except Exception as e:
+        print(f"Basemap not added: {e}")
+
+    # Plot confusion map (only positive codes)
+    da_cm.where(da_cm > 0).plot(
+        ax=ax, cmap=cmap, norm=norm, add_colorbar=False, transform=data_crs
+    )
+    ax.set_title(f"{fig_title}", fontsize=12)
+
+    # Legend
+    
+    handles = [mpl.patches.Patch(color=colors[i], label=ticklabs[i]) for i in range(len(colors))]
+    ax.legend(handles=handles, loc='upper left')
+
+    # Metrics box inside the figure (top-right corner)
+    hr = np.round(ds_skill['H'].item(), 2)
+    csi = np.round(ds_skill['C'].item(), 2)
+    fr = np.round(ds_skill['F'].item(), 2)
+    metrics_text = f"CSI: {csi}\nHit Rate: {hr}\nFalse Rate: {fr}"
+    ax.text(0.95, 0.95, metrics_text, transform=ax.transAxes, fontsize=10,
+            verticalalignment='top', horizontalalignment='right',
+            bbox=dict(boxstyle="round,pad=0.3", facecolor='white', alpha=0.8))
+
+    plt.tight_layout()
+    plt.show()

@@ -10,6 +10,7 @@ dependencies = [
     "contextily>=1.6.2",
     "geopandas>=1.1.1",
     "hydroeval>=0.1.0",
+    "hydromt>=1.4.1",
     "ipykernel>=7.1.0",
     "matplotlib>=3.10.7",
     "netcdf4>=1.7.5",
