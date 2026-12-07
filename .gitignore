@@ -76,6 +76,7 @@ target/
 
 # Jupyter Notebook
 .ipynb_checkpoints
+/notebooks/results/trained_models/
 
 # IPython
 profile_default/

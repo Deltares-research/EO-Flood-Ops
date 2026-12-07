@@ -416,14 +416,21 @@ def calibrate_synthesis_threshold(
     reof_ds: xr.Dataset,
     training_images: xr.DataArray,
     time_dim: str = "time",
+    *,
+    da_msk: xr.DataArray | None = None,
 ) -> xr.Dataset:
     """Synthesize every training image and maximize pooled water F1.
 
     Uses the per-mode water levels saved as ``hydro_var`` by
     ``combine_eof_hydro``, not the observed temporal-mode amplitudes.
     Images must have exactly the training times and spatial grid, with only
-    0 (land), 1 (water), or NaN (NoData). Every image needs valid observations
+    0 (land), 1 (water), or NaN (NoData) at unmasked cells. Every image needs valid observations
     and every mode needs a finite water level at every training time.
+
+    ``da_msk`` is an optional boolean mask (True = excluded) on matching
+    training-image dimensions. A spatial mask broadcasts across time.
+    Excluded cells do not contribute to any metric and are NaN in ``binary``;
+    the continuous ``reconstructed`` images are unchanged.
 
     All distinct score boundaries are evaluated using ``score >= threshold``;
     scores are not clipped to [0, 1]. Ties favor the candidate closest to 0.5,
@@ -457,6 +464,13 @@ def calibrate_synthesis_threshold(
         raise ValueError("Every training time must have finite hydro_var for every mode")
 
     images = training_images.transpose(time_dim, *reof_ds["temporal_mean"].dims)
+    if da_msk is not None:
+        if not isinstance(da_msk, xr.DataArray) or da_msk.dtype != bool:
+            raise TypeError("da_msk must be a boolean xarray.DataArray")
+        if not set(da_msk.dims).issubset(images.dims):
+            raise ValueError("da_msk dimensions must be a subset of training_images dimensions")
+        xr.align(images, da_msk, join="exact", copy=False)
+        images = images.where(~da_msk)
     observed = np.asarray(images.values)
     valid = ~np.isnan(observed)
     if not np.isin(observed[valid], [0, 1]).all():
