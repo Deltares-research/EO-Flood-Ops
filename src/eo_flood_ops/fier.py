@@ -9,8 +9,6 @@ import matplotlib.pyplot as plt
 import hydroeval as he
 import pyproj
 from datetime import datetime
-from pystac_client import Client
-import odc.stac as odc_stac
 from collections.abc import Sequence
 
 def reof(
@@ -959,6 +957,9 @@ def download_gfm(
         The loaded GFM data as an xarray Dataset.
 
     """
+    import odc.stac as odc_stac
+    from pystac_client import Client
+
     if (crs is None) != (resolution is None):
         raise ValueError("Provide both crs and resolution, or neither. " \
         "Note that crs and resolution should match, e.g., crs='EPSG:4326' with resolution=20/111_000 " \

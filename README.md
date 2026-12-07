@@ -1,5 +1,5 @@
 # EO-Flood-Ops
-A Python package for **flood modeling** using Earth Observation (EO) imagery, water level data and threshold-based machine learning (ML) approaches.
+A Python package for **flood modeling** that uses Earth Observation (EO) imagery and gauge water levels to map inundation.
 
 EO-Flood-Ops provides tools to process satellite imagery, particularly **SAR data**, to detect and map flood extents and depths.  
 It is suitable for both **research** and **operational flood monitoring** applications.
@@ -7,14 +7,13 @@ It is suitable for both **research** and **operational flood monitoring** applic
 
 ## Overview
 
-This package implements two main ML flood modeling approaches:
+This package supports three flood modeling approaches:
 
 - **Thresholding Model:** Computes flood inundation extent.  
 - **Manifold Model:** Computes both inundation **extent** and **depth**, providing an alternative to hydraulic flood modeling.  
+- **FIER:** Reconstructs flood **extent**, not depth, from water levels at one or more gauges. It learns recurring spatial patterns from historical satellite flood maps and uses new gauge readings to estimate which pixels are wet, even when no new image is available.
 
-Both models were originally developed by **Google** and are described in their paper: [Nevo et al., 2022](https://hess.copernicus.org/articles/26/4013/2022/hess-26-4013-2022.html).
-
-> **Note:** The original code for these models is licensed under the **Apache License, Version 2.0**. You can view the license [here](https://www.apache.org/licenses/LICENSE-2.0).
+The **thresholding and manifold models** were originally developed by Google and are described in [Nevo et al., 2022](https://hess.copernicus.org/articles/26/4013/2022/hess-26-4013-2022.html). Their original code is licensed under the [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0).
 
 EO-Flood-Ops provides tools to **prepare all necessary datasets** — including water levels, DEMs, and satellite-derived flood extents — for training the models. The package also demonstrates how to **apply these models operationally** to generate flood extent predictions.
 
@@ -59,11 +58,11 @@ pip install -e .
 
 ### Training a model
 
-You can train and use different types of flood prediction models using the provided classes in the `eo_flood_ops` package:
+Choose the training workflow for your model:
 
 - **Thresholding Model:** Use the `ThresholdingModel` class from `eo_flood_ops.thresholding_model`.  
 - **Manifold Model:** Use the `ManifoldModel` class from `eo_flood_ops.manifold_model`.
-- **FIER:** See [the FIER notebook](notebooks/06_test_fier.ipynb) for fitting the modes and saving the calibrated model as NetCDF.
+- **FIER:** Follow the [Hoi An training notebook](notebooks/06_test_fier.ipynb) with historical wet/dry maps and overlapping gauge records. The [FIER module](src/eo_flood_ops/fier.py) extracts spatial patterns using rotated empirical orthogonal functions (REOF), matches each retained pattern to a gauge, and fits a polynomial relating its strength to water level. Calibration selects the wet/dry threshold that maximizes water-class F1 across the training observations. The notebook saves the fitted model, threshold, and ocean mask together in NetCDF for use by the runner.
 
 Data required for model training — such as **water levels**, **satellite-derived flood extents**, and **digital elevation models (DEM)** — can be prepared using the utility functions available in `eo_flood_ops.general_utils`.
 
@@ -137,18 +136,29 @@ PyInstaller is included in the project dependencies. Ensure you have activated y
 **Using the provided spec file** (recommended):
 
 ```powershell
-# Make sure you're in the project root directory
-cd C:\Users\jong\Projects\EO-Flood-Ops
-
-# Build the executable
+# From the repository root, using the project Python environment:
 python -m PyInstaller eo_flood_ops_model.spec --clean
 ```
 
 
 - The spec file includes hidden imports for `rasterio.sample` and `rasterio.vrt` to avoid runtime import errors
 - The `--clean` flag ensures a fresh build by removing cached files
-- The executable will be created in the `dist/` directory
+- The Windows executable is `dist/eo_flood_ops_model.exe`. Supply the model
+  and FEWS CSV at runtime; neither is bundled. The build includes the netCDF4
+  backend and PROJ data, but not the STAC training-image downloader.
 
+**Smoke test:** Use a FEWS CSV with both header rows and one complete timestamp.
+Run the same inputs through Python and the executable, writing to separate directories:
+
+```powershell
+python .\scripts\run_model.py -i .\sample.csv -m .\trained_model.nc -o .\check_python
+.\dist\eo_flood_ops_model.exe -i .\sample.csv -m .\trained_model.nc -o .\check_exe
+```
+
+Compare the decoded NetCDF datasets (wet/dry values, missing pixels, time,
+gauge levels, CRS and transform). Repeat with a trusted single-gauge
+thresholding or manifold pickle. Before deployment, also run the executable
+on a Windows machine without the project Python environment.
 
 ### Troubleshooting PyInstaller
 
