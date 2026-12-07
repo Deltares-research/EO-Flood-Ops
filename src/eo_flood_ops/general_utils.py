@@ -1,3 +1,7 @@
+import csv
+from pathlib import Path
+import re
+
 import rasterio
 import numpy as np
 from rasterio.mask import mask
@@ -10,6 +14,33 @@ import xarray as xr
 import matplotlib.pyplot as plt
 import matplotlib as mpl
 import contextily as ctx
+
+
+def read_fews_water_levels(path: str | Path) -> xr.DataArray:
+    """Read a two-header FEWS CSV as water_level(time, site), in naive UTC."""
+    with open(path, encoding="utf-8-sig", newline="") as stream:
+        header = next(csv.reader(stream), [])
+        if len(header) < 2:
+            raise ValueError("Expected a GMT offset and station IDs in the first CSV row")
+        zone, *sites = (field.strip() for field in header)
+        match = re.fullmatch(r"GMT(?:([+-]\d{1,2}))?", zone)
+        if not match or abs(int(match[1] or 0)) >= 24:
+            raise ValueError(f"Invalid FEWS GMT offset: {zone!r}")
+        if not all(sites) or len(set(sites)) != len(sites):
+            raise ValueError("FEWS station IDs must be nonempty and unique")
+        frame = pd.read_csv(stream, header=None, skiprows=1, na_values=[-999])
+    if frame.shape[1] != len(header):
+        raise ValueError("Water level columns do not match the FEWS station header")
+    times = pd.to_datetime(frame.iloc[:, 0]) - pd.Timedelta(hours=int(match[1] or 0))
+    if times.isna().any():
+        raise ValueError("Missing FEWS timestamp")
+    return xr.DataArray(
+        frame.iloc[:, 1:].to_numpy(dtype=float),
+        dims=("time", "site"),
+        coords={"time": times.to_numpy(), "site": sites},
+        name="water_level",
+        attrs={"units": "m"},
+    )
 
 def tif_to_clipped_masked_array(
     tif_path: str, geojson_path: str

@@ -395,6 +395,64 @@ def synthesize(
     return reconstructed
 
 
+def _raster_axis(model: xr.Dataset, dim: str) -> tuple[float, float]:
+    """Return the outer edge and signed spacing of a regular pixel-center axis."""
+    if dim not in model.coords or model[dim].dims != (dim,):
+        raise ValueError(f"Cannot derive GeoTransform without {dim} pixel centers")
+    centers = model[dim].values.astype(np.float64)
+    steps = np.diff(centers)
+    if (not steps.size or not np.isfinite(steps).all() or steps[0] == 0
+            or not np.allclose(steps, steps[0], rtol=1e-6, atol=0)):
+        raise ValueError(f"Cannot derive GeoTransform from {dim}; store it in spatial_ref")
+    return centers[0] - steps[0] / 2, steps[0]
+
+
+def synthesize_timeseries(
+    model: xr.Dataset, water_levels: xr.DataArray, threshold: float | None = None
+) -> xr.Dataset:
+    """Predict wet/dry extent on the model grid, preserving its CRS and raster transform."""
+    if threshold is None:
+        if "best_threshold" not in model or model["best_threshold"].ndim != 0:
+            raise ValueError("FIER model needs a scalar best_threshold or an explicit threshold")
+        threshold = float(model["best_threshold"].item())
+    if water_levels.dims != ("time", "site") or not water_levels.sizes["time"]:
+        raise ValueError("Expected water levels with dimensions (time, site) and at least one time")
+    sites = np.unique(model["site"].values)
+    missing = np.setdiff1d(sites, water_levels.site.values)
+    if missing.size:
+        raise ValueError(f"Missing required FIER stations: {missing.tolist()}")
+    levels = water_levels.sel(site=sites)
+    invalid = np.argwhere(~np.isfinite(levels.values))
+    if invalid.size:
+        t, s = invalid[0]
+        raise ValueError(f"Missing water level for {sites[s]} at {levels.time.values[t]}")
+
+    extent = xr.concat(
+        [synthesize(model, levels.isel(time=i, drop=True), threshold=threshold)
+         for i in range(levels.sizes["time"])],
+        dim=levels.time,
+    )
+    if "ocean_mask" in model:
+        mask = model["ocean_mask"]
+        if mask.dtype != bool or set(mask.dims) != set(model["temporal_mean"].dims):
+            raise ValueError("ocean_mask must be boolean and match the FIER spatial grid")
+        extent = extent.where(~mask)
+    result = extent.to_dataset(name="wet_dry").assign_coords(water_level=levels)
+    if "spatial_ref" in model:
+        mapping = model["spatial_ref"]
+        if "GeoTransform" not in mapping.attrs:
+            for x_dim, y_dim in (("x", "y"), ("lon", "lat")):
+                if {x_dim, y_dim} != set(model["temporal_mean"].dims):
+                    continue
+                left, dx = _raster_axis(model, x_dim)
+                top, dy = _raster_axis(model, y_dim)
+                mapping = mapping.assign_attrs(GeoTransform=f"{left} {dx} 0 {top} 0 {dy}")
+                break
+        result["spatial_ref"] = mapping
+        result["wet_dry"].attrs["grid_mapping"] = "spatial_ref"
+    return result
+
+
 def correct_binary_image(
     predicted_image: xr.DataArray,
     threshold: float = 0.5,

@@ -63,6 +63,7 @@ You can train and use different types of flood prediction models using the provi
 
 - **Thresholding Model:** Use the `ThresholdingModel` class from `eo_flood_ops.thresholding_model`.  
 - **Manifold Model:** Use the `ManifoldModel` class from `eo_flood_ops.manifold_model`.
+- **FIER:** See [the FIER notebook](notebooks/06_test_fier.ipynb) for fitting the modes and saving the calibrated model as NetCDF.
 
 Data required for model training — such as **water levels**, **satellite-derived flood extents**, and **digital elevation models (DEM)** — can be prepared using the utility functions available in `eo_flood_ops.general_utils`.
 
@@ -73,18 +74,19 @@ For examples on how to train and use the models, please refer to the **notebooks
 
 ### Running a model
 
-The main entry point is `run_model.py`, which applies a trained threshold model or manifold model to input data:
+Use [the model runner](scripts/run_model.py) for thresholding, manifold, or FIER inference:
 
 ```bash
-python src/eo_flood_ops/run_model.py \
+python scripts/run_model.py \
     --input path/to/input_water_level_data.csv \
-    --model path/to/trained_model.pkl \
-    --output path/to/output_flood_map.tif
+    --model path/to/trained_model.nc \
+    --output path/to/output_directory
 ```
 **Arguments:**
 - `--input`: Path to the input water level data (CSV format)
-- `--model`: Path to the pickled trained model
-- `--output`: Path where the output flood extent map will be saved
+- `--model`: FIER NetCDF (`.nc`) or a trusted thresholding/manifold pickle (`.pkl`, `.pickle`).
+- `--output`: Directory for `output_<model stem>.nc` (FIER) or `output_<station>.nc` (pickles).
+- `--threshold`: Optional FIER cutoff override; required if the model has no scalar `best_threshold`.
 
 Note that the input CSV file can be exported from **Delft-FEWS** and must follow this structure:
 
@@ -96,9 +98,31 @@ Note that the input CSV file can be exported from **Delft-FEWS** and must follow
 
 
 where:
-- The first row specifies the *time zone and station ID.  
+- The first row specifies the GMT offset and one station ID per column.
 - The second row contains the column headers (`H.obs` = observed water level).  
 - Subsequent rows contain timestamped water level observations.  
+
+The reader keeps all gauge columns as `water_level(time, site)` in UTC and treats `-999` as missing.
+
+- **Thresholding and manifold (pickle):** Supply exactly one gauge column for the
+  station the model was trained on. The runner skips missing readings and rejects
+  multi-gauge CSVs rather than choosing the first column.
+- **FIER (NetCDF):** Pass the full CSV. The runner selects the station IDs stored
+  in the model by name, regardless of column order, and ignores extra gauges.
+  Every required station must have a finite reading at every timestamp; the
+  runner does not interpolate. To limit candidate stations **during training**,
+  use e.g. `da_water.sel(site=["ID1", "ID2", "ID6", "ID7"])` before fitting.
+  No station filter is needed at inference.
+
+FIER writes `wet_dry` on the trained grid
+(0 = land, 1 = water, NaN = NoData); a stored boolean `ocean_mask` excludes
+cells where it is true.
+
+FIER preserves the trained model's `spatial_ref` CRS and `GeoTransform` in
+the output NetCDF. If the CRS is present but the transform is missing, the
+runner derives it from regular `x`/`y` or `lon`/`lat` pixel centers. The output
+stays in the native projection; the runner does not assume an EPSG code or
+reproject the grid.
 
 ## Creating a Standalone Executable
 
@@ -140,13 +164,13 @@ EO-Flood-Ops/
 ├── src/
 │   └── eo_flood_ops/
 │       ├── __init__.py
-│       ├── run_model.py                # Main CLI script
+│       ├── fier.py                     # FIER training and synthesis
 │       ├── thresholding_model.py       # Threshold model implementation
 │       ├── manifold_model.py           # Manifold-based model
 │       ├── model_utils.py              # Model utilities and data structures
 │       └── general_utils.py            # Geospatial utility functions
 ├── notebooks/                          # Jupyter notebooks for testing/demos
-├── scripts/                            # Additional scripts
+├── scripts/run_model.py                # Main CLI script
 ├── eo_flood_ops_model.spec             # PyInstaller specification file
 ├── pyproject.toml                      # Project metadata and dependencies
 └── README.md                           # This file

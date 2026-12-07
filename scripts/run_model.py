@@ -1,109 +1,60 @@
 import argparse
-import os
+from pathlib import Path
 import pickle
-import pandas as pd
 import warnings
-from affine import Affine
 
-from eo_flood_ops.general_utils import generate_timeseries_ds
+from affine import Affine
+import numpy as np
+import xarray as xr
+
+from eo_flood_ops.fier import synthesize_timeseries
+from eo_flood_ops.general_utils import generate_timeseries_ds, read_fews_water_levels
+
+
+def run_model(
+    input_path: Path, model_path: Path, output_dir: Path, threshold: float | None = None
+) -> Path:
+    levels = read_fews_water_levels(input_path)
+    suffix = model_path.suffix.lower()
+    if suffix == ".nc":
+        with xr.open_dataset(model_path) as model:
+            ds = synthesize_timeseries(model, levels, threshold).load()
+        output_name = model_path.stem
+    elif suffix in {".pkl", ".pickle"}:
+        if threshold is not None:
+            raise ValueError("--threshold is only supported for FIER models")
+        if levels.sizes["site"] != 1:
+            raise ValueError("Pickled models require exactly one station in the input CSV")
+        output_name = levels.site.item()
+        levels = levels.isel(site=0)
+        valid = np.isfinite(levels)
+        if not valid.all().item():
+            warnings.warn(f"Removed {int((~valid).sum())} row(s) with missing water levels")
+            levels = levels.where(valid, drop=True)
+        if not levels.sizes["time"]:
+            raise ValueError("No valid water levels for inference")
+        with model_path.open("rb") as stream:
+            model = pickle.load(stream)
+        # Legacy pickles do not store the Hoi An grid.
+        transform = Affine(
+            0.00026949458523585647, 0.0, 108.04873355319717,
+            0.0, -0.00026949458523585647, 16.08101139560879,
+        )
+        ds = generate_timeseries_ds(levels.values, levels.time.values, model, transform)
+    else:
+        raise ValueError("Expected a FIER .nc model or a trusted .pkl/.pickle model")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_path = output_dir / f"output_{output_name}.nc"
+    ds.to_netcdf(output_path)
+    return output_path
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(
-        description="Run threshold-based flood extent model."
-    )
-    parser.add_argument(
-        "--input", "-i",
-        type=str,
-        required=True,
-        help="Path to the input water level data.",
-    )
-    parser.add_argument(
-        "--model", "-m",
-        type=str,
-        required=True,
-        help="Path to pickled model.",
-    )
-    parser.add_argument(
-        "--output", "-o",
-        type=str,
-        required=True,
-        help="Path to the directory to save the output data.",
-    )
-
+    parser = argparse.ArgumentParser(description="Run a trained flood extent model.")
+    parser.add_argument("--input", "-i", required=True, type=Path, help="FEWS water level CSV")
+    parser.add_argument("--model", "-m", required=True, type=Path, help="Model (.nc, .pkl or .pickle)")
+    parser.add_argument("--output", "-o", required=True, type=Path, help="Output directory")
+    parser.add_argument("--threshold", type=float, help="Override the FIER wet/dry threshold")
     args = parser.parse_args()
-
-    waterlevels_fn = args.input
-    model_path = args.model
-    output_dir = args.output
-
-    os.makedirs(output_dir, exist_ok=True)
-
-    # Read timezone info from the first line
-    with open(waterlevels_fn, "r") as f:
-        tz_line = f.readline().strip()  # e.g. "GMT+7,ID6"
-
-    # Split by comma and extract the first part ("GMT+7")
-    tz_part = tz_line.split(",")[0].strip()  # "GMT+7"
-
-    # Parse numeric offset (e.g. +7)
-    offset_hours = int(tz_part.replace("GMT", ""))
-
-    # Read actual data (skip the first line only) 
-    df_water = pd.read_csv(waterlevels_fn, skiprows=[0])
-    df_water.rename(columns={df_water.columns[0]: "datetime", df_water.columns[1]: "water_level"}, inplace=True)
-
-    # Parse datetimes and convert to UTC 
-    df_water["datetime"] = pd.to_datetime(df_water["datetime"], format="%Y-%m-%d %H:%M:%S")
-
-    # Assign timezone (GMT+7) then convert to UTC (GMT+0)
-    # NOTE: for "GMT+7", you must localize with "Etc/GMT-7" because of reversed sign convention
-    df_water["datetime"] = (
-        df_water["datetime"]
-        .dt.tz_localize(f"Etc/GMT{-offset_hours}")
-        .dt.tz_convert("UTC")
-    )
-
-    # Check for missing or invalid values (-999)
-    invalid_rows = df_water[df_water["water_level"] == -999]
-
-    if not invalid_rows.empty:
-        warnings.warn(
-            f"Removed {len(invalid_rows)} row(s) with missing value (-999) at timestamps: {invalid_rows['datetime'].to_list()}",
-            UserWarning
-        )
-        # Drop invalid rows
-        df_water = df_water[df_water["water_level"] != -999]
-
-    gauge_levels = df_water["water_level"].to_numpy()
-    timestamps = df_water["datetime"]
-
-    # Load the trained model back
-    with open(model_path, "rb") as f:
-        test_tm = pickle.load(f)
-    print("Model successfully loaded!")
-
-    # NOTE here we are hardcoding the transform for the Hoi An test case.
-    # TODO: read the transform from a file e.g. in FEWS inputs.
-    transform = Affine(
-        0.00026949458523585647, 0.0, 108.04873355319717,
-        0.0, -0.00026949458523585647, 16.08101139560879
-    )
-
-    ds = generate_timeseries_ds(
-        gauge_levels,
-        timestamps,
-        test_tm,
-        transform,
-    )
-
-    # Convert time to naive datetime64 (UTC)
-    ds = ds.assign_coords(
-        time=pd.DatetimeIndex(ds.time.values).tz_localize(None)
-    )
-
-    # Save to NetCDF
-    # the filename part from the first line, e.g. "ID6"
-    output_fn = tz_line.split(",")[-1].strip() 
-    output_path = f"{output_dir}/output_{output_fn}.nc"
-    ds.to_netcdf(output_path)
+    print(run_model(args.input, args.model, args.output, args.threshold))
