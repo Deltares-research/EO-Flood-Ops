@@ -33,24 +33,16 @@ Their original code is licensed under the
 
 ### FIER
 
-**Forecasting Inundation Extents using REOF** (FIER) is a data-driven method
-that uses rotated empirical orthogonal function (REOF) analysis to identify
-recurring inundation patterns. This repository provides a Python implementation
-based on [Chang et al. (2020)](https://doi.org/10.1016/j.rse.2020.111732) and
+**Forecasting Inundation Extents using REOF** (FIER) relates recurring flood
+patterns to gauge water levels using rotated empirical orthogonal function
+(REOF) analysis. Use the
+[`fier` module](src/eo_flood_ops/fier.py) to train, calibrate, and run a model.
+See the
+[Hoi An notebook](notebooks/06_test_fier.ipynb) for the complete workflow.
+
+This Python implementation is based on
+[Chang et al. (2020)](https://doi.org/10.1016/j.rse.2020.111732) and
 [Markert et al. (2026)](https://doi.org/10.5194/hess-30-459-2026).
-
-The implementation extracts spatial patterns from historical flood maps,
-matches retained modes to gauge water levels, and fits a polynomial for each
-mode. For new water levels, it reconstructs a continuous inundation score and
-classifies it using a calibrated threshold. Observed levels can be used for
-reconstruction; forecast levels can be used to predict future extents. FIER
-produces **extent, not water depth**.
-
-The threshold maximizes pooled water-class F1 over the training images, with
-an optional mask to exclude areas such as the ocean. This is an in-sample
-calibration score, not independent validation. See the
-[Hoi An notebook](notebooks/06_test_fier.ipynb) for data preparation, training,
-calibration, and export of the model, threshold, and ocean mask to NetCDF.
 
 ## Features
 
@@ -60,8 +52,9 @@ calibration, and export of the model, threshold, and ocean mask to NetCDF.
   satellite-derived flood maps.
 - **Model persistence and inference:** Save trained models and generate
   time series of flood maps from water-level inputs.
-- **Executable generation:** Build a standalone Windows executable for
-  running trained models.
+- **Standalone deployment:** Build `eo_flood_ops_model.exe` to run any of the
+  three model types from a trained model file and water-level inputs, without
+  a Python installation.
 
 ## Installation
 
