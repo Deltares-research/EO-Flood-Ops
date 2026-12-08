@@ -12,6 +12,7 @@ a = Analysis(
     pathex=['src'],  # Add src to path so it can find eo_flood_ops
     datas=pyproj_datas,
     hiddenimports=[
+        'netCDF4',  # Include xarray's NetCDF backend and its Windows DLL hook.
         'rasterio.sample',
         'rasterio.vrt',
         'rasterio._shim',
@@ -33,7 +34,8 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=['pyinstaller_hooks\\proj_lib_hook.py'],
-    excludes=['tkinter', 'matplotlib.tests'],
+    # The runner uses fitted models; it never downloads training images.
+    excludes=['tkinter', 'matplotlib.tests', 'pystac_client', 'odc.stac'],
     noarchive=False,
     optimize=0,
 )

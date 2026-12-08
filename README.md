@@ -1,168 +1,166 @@
 # EO-Flood-Ops
-A Python package for **flood modeling** using Earth Observation (EO) imagery, water level data and threshold-based machine learning (ML) approaches.
 
-EO-Flood-Ops provides tools to process satellite imagery, particularly **SAR data**, to detect and map flood extents and depths.  
-It is suitable for both **research** and **operational flood monitoring** applications.
+EO-Flood-Ops is a Python package for data-driven flood inundation modelling,
+combining Earth observation (EO) imagery and water levels to estimate flood
+extent and, depending on the model, water depth.
 
+## Models
 
-## Overview
+The package supports three complementary approaches:
 
-This package implements two main ML flood modeling approaches:
+- **Thresholding:** Computes flood inundation **extent**.
+- **Manifold:** Computes both inundation **extent** and **depth**, providing
+  an alternative to hydraulic flood modelling.
+- **FIER:** Reconstructs inundation **extent** from satellite-derived flood
+  patterns and gauge water levels using REOF analysis.
 
-- **Thresholding Model:** Computes flood inundation extent.  
-- **Manifold Model:** Computes both inundation **extent** and **depth**, providing an alternative to hydraulic flood modeling.  
+### Thresholding
 
-Both models were originally developed by **Google** and are described in their paper: [Nevo et al., 2022](https://hess.copernicus.org/articles/26/4013/2022/hess-26-4013-2022.html).
+The thresholding model predicts wet/dry flood extent from water levels. Use
+the [`ThresholdingModel`](src/eo_flood_ops/thresholding_model.py) class to
+train and save a model.
 
-> **Note:** The original code for these models is licensed under the **Apache License, Version 2.0**. You can view the license [here](https://www.apache.org/licenses/LICENSE-2.0).
+### Manifold
 
-EO-Flood-Ops provides tools to **prepare all necessary datasets** — including water levels, DEMs, and satellite-derived flood extents — for training the models. The package also demonstrates how to **apply these models operationally** to generate flood extent predictions.
+The manifold model estimates both flood extent and water depth. Use the
+[`ManifoldModel`](src/eo_flood_ops/manifold_model.py) class to train and save
+a model.
+
+The thresholding and manifold approaches were originally developed by Google; see
+[Nevo et al. (2022)](https://hess.copernicus.org/articles/26/4013/2022/).
+Their original code is licensed under the
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+
+### FIER
+
+**Forecasting Inundation Extents using REOF** (FIER) relates recurring flood
+patterns to gauge water levels using rotated empirical orthogonal function
+(REOF) analysis. Use the
+[`fier` module](src/eo_flood_ops/fier.py) to train, calibrate, and run a model.
+See the
+[Hoi An notebook](notebooks/06_test_fier.ipynb) for the complete workflow.
+
+This Python implementation is based on
+[Chang et al. (2020)](https://doi.org/10.1016/j.rse.2020.111732) and
+[Markert et al. (2026)](https://doi.org/10.5194/hess-30-459-2026).
 
 ## Features
 
-- **Geospatial utilities**: Tools for processing GeoTIFF files, clipping, masking, and generating time series data
-- **Model training**: Data preparation, automated learning and training of models based on water levels and EO-derived flood maps
-- **Model persistence**: Save and load trained models for operational deployment
-- **Executable generation**: Build standalone executables for deployment in production environments
+- **Data preparation:** Process, clip and mask geospatial imagery and prepare
+  water-level time series.
+- **Model training:** Train flood models using historical water levels and
+  satellite-derived flood maps.
+- **Model persistence and inference:** Save trained models and generate
+  time series of flood maps from water-level inputs.
+- **Standalone deployment:** Build `eo_flood_ops_model.exe` to run any of the
+  three model types from a trained model file and water-level inputs, without
+  a Python installation.
 
 ## Installation
 
-### Development Installation
+### Development installation
 
-1. Clone the repository:
+1. **Clone the repository:**
+
 ```bash
 git clone https://github.com/Deltares-research/EO-Flood-Ops.git
 cd EO-Flood-Ops
 ```
 
-2. Create and activate a virtual environment (recommended):
+2. **Create the environment**, using uv (recommended):
+
 ```bash
-# Using uv (recommended)
 uv sync
-
-# Or using standard Python
-python -m venv .venv
-.venv\Scripts\activate  # Windows
-source .venv/bin/activate  # Linux/Mac
 ```
 
-3. Install the package with dependencies:
-```bash
-# Using uv (faster)
-uv pip install -e .
+   Or use Python:
 
-# Or using pip
-pip install -e .
-```
+   ```bash
+   python -m venv .venv
+   ```
 
-## Usage
+   Activate it with `.venv\Scripts\activate` on Windows or
+   `source .venv/bin/activate` on Linux/macOS.
 
-### Training a model
+3. **Install the package in editable mode:**
 
-You can train and use different types of flood prediction models using the provided classes in the `eo_flood_ops` package:
+   ```bash
+   uv pip install -e .
+   ```
 
-- **Thresholding Model:** Use the `ThresholdingModel` class from `eo_flood_ops.thresholding_model`.  
-- **Manifold Model:** Use the `ManifoldModel` class from `eo_flood_ops.manifold_model`.
+   Or, in the activated Python virtual environment:
 
-Data required for model training — such as **water levels**, **satellite-derived flood extents**, and **digital elevation models (DEM)** — can be prepared using the utility functions available in `eo_flood_ops.general_utils`.
+   ```bash
+   pip install -e .
+   ```
 
-> Note: A generic model training function is currently under development (WIP).
+See [pyproject.toml](pyproject.toml) for the Python requirement and dependencies.
 
-For examples on how to train and use the models, please refer to the **notebooks** section of this repository.
+## Running a model
 
-
-### Running a model
-
-The main entry point is `run_model.py`, which applies a trained threshold model or manifold model to input data:
+From the repository root, run [scripts/run_model.py](scripts/run_model.py):
 
 ```bash
-python src/eo_flood_ops/run_model.py \
-    --input path/to/input_water_level_data.csv \
-    --model path/to/trained_model.pkl \
-    --output path/to/output_flood_map.tif
+python scripts/run_model.py --input water_levels.csv --model trained_model.nc --output results
 ```
-**Arguments:**
-- `--input`: Path to the input water level data (CSV format)
-- `--model`: Path to the pickled trained model
-- `--output`: Path where the output flood extent map will be saved
 
-Note that the input CSV file can be exported from **Delft-FEWS** and must follow this structure:
+- `--input`: Delft-FEWS water-level CSV.
+- `--model`: FIER NetCDF (`.nc`) or a **trusted** thresholding/manifold pickle
+  (`.pkl` or `.pickle`).
+- `--output`: output directory. The runner writes one NetCDF containing a map
+  per timestamp.
+- `--threshold`: optional FIER wet/dry threshold override; required if the
+  model does not contain `best_threshold`.
 
-| GMT+7 | ID6     |
-|-------|---------|
-|       | H.obs   |
-| 2023-11-14 01:00:00 | 1.12 |
-| 2023-11-14 02:00:00 | 1.03 |
+The FEWS CSV has two header rows, followed by water-level observations:
 
+| GMT+7 | ID1 | ID6 |
+|---|---|---|
+| | H.obs | H.obs |
+| 2023-11-14 01:00:00 | 1.12 | 1.03 |
+| 2023-11-14 02:00:00 | 1.15 | 1.05 |
 
-where:
-- The first row specifies the *time zone and station ID.  
-- The second row contains the column headers (`H.obs` = observed water level).  
-- Subsequent rows contain timestamped water level observations.  
+The first row contains the GMT offset and station IDs; the second contains
+measurement labels. Times are converted to UTC and `-999` is treated as
+missing.
 
-## Creating a Standalone Executable
+- **FIER:** The runner selects all stations required by the model by ID and
+  ignores extra columns. Each required reading must be finite; the runner does
+  not interpolate missing values.
+- **Thresholding and manifold:** Supply exactly one gauge, matching the
+  station used for training. Missing readings are skipped. The runner currently
+  uses a hard-coded Hoi An grid for these models.
 
-For operational deployment without Python dependencies, you can build a standalone executable using PyInstaller.
+FIER output is `wet_dry` (`0` = dry, `1` = wet, `NaN` = NoData) on the
+trained grid. A saved ocean mask excludes its `True` cells. The model's CRS
+and transform are preserved when present; a missing transform is derived
+from regular spatial coordinates. Output remains in the native projection.
 
-### Prerequisites
+## Windows executable
 
-PyInstaller is included in the project dependencies. Ensure you have activated your virtual environment.
-
-### Build Instructions
-
-**Using the provided spec file** (recommended):
+From the repository root, build with the project environment active:
 
 ```powershell
-# Make sure you're in the project root directory
-cd C:\Users\jong\Projects\EO-Flood-Ops
-
-# Build the executable
-python -m PyInstaller eo_flood_ops_model.spec --clean
+python -m PyInstaller --clean eo_flood_ops_model.spec
 ```
 
+Run the resulting executable with the same arguments:
 
-- The spec file includes hidden imports for `rasterio.sample` and `rasterio.vrt` to avoid runtime import errors
-- The `--clean` flag ensures a fresh build by removing cached files
-- The executable will be created in the `dist/` directory
-
-
-### Troubleshooting PyInstaller
-
-**ModuleNotFoundError for rasterio modules:**
-- Add the missing module to `hiddenimports` in `eo_flood_ops_model.spec`
-- Common modules: `rasterio.sample`, `rasterio.vrt`, `rasterio._shim`, `rasterio.crs`
-
-
-## Project Structure
-
+```powershell
+.\dist\eo_flood_ops_model.exe --input water_levels.csv --model trained_model.nc --output results
 ```
+
+The input CSV and model are supplied separately and are not bundled. Before
+deployment, compare the executable's output against the Python runner using a
+small input, and test it on a machine without the project environment.
+
+## Project structure
+
+```text
 EO-Flood-Ops/
-├── src/
-│   └── eo_flood_ops/
-│       ├── __init__.py
-│       ├── run_model.py                # Main CLI script
-│       ├── thresholding_model.py       # Threshold model implementation
-│       ├── manifold_model.py           # Manifold-based model
-│       ├── model_utils.py              # Model utilities and data structures
-│       └── general_utils.py            # Geospatial utility functions
-├── notebooks/                          # Jupyter notebooks for testing/demos
-├── scripts/                            # Additional scripts
-├── eo_flood_ops_model.spec             # PyInstaller specification file
-├── pyproject.toml                      # Project metadata and dependencies
-└── README.md                           # This file
+├── src/eo_flood_ops/     # Model implementations and geospatial utilities
+├── notebooks/            # Training and validation examples
+├── scripts/run_model.py  # Model runner
+├── eo_flood_ops_model.spec
+└── pyproject.toml
 ```
-
-## Dependencies
-
-Key dependencies include:
-- `rasterio` - Geospatial raster I/O
-- `geopandas` - Geospatial data handling
-- `numpy` & `scipy` - Numerical computing
-- `scikit-image` - Image processing
-- `xarray` - Multi-dimensional arrays
-- `matplotlib` - Visualization
-- `PyInstaller` - Executable generation
-
-See `pyproject.toml` for the complete list.
-
-
