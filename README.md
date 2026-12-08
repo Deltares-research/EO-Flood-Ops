@@ -1,14 +1,18 @@
 # EO-Flood-Ops
 
-EO-Flood-Ops is a Python package for flood modelling using Earth observation
-(EO) imagery and water levels.
+EO-Flood-Ops is a Python package for data-driven flood inundation modelling,
+combining Earth observation (EO) imagery and water levels to estimate flood
+extent and, depending on the model, water depth.
 
 ## Models
 
-- **Thresholding:** predicts wet/dry flood extent.
-- **Manifold:** estimates flood extent and water depth.
-- **FIER:** reconstructs flood extent from satellite-derived water maps and
-  water levels at one or more gauges.
+The package supports three complementary approaches:
+
+- **Thresholding:** Computes flood inundation **extent**.
+- **Manifold:** Computes both inundation **extent** and **depth**, providing
+  an alternative to hydraulic flood modelling.
+- **FIER:** Reconstructs inundation **extent** from satellite-derived flood
+  patterns and gauge water levels using REOF analysis.
 
 ### Thresholding
 
